@@ -1,0 +1,201 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+    - "*.qmd"
+    - "*.md"
+
+# Mermaid diagrams are rendered to SVG so no Chromium is required in CI.
+mermaid-format: svg
+
+website:
+  title: "WFP Data Quality Automation"
+  site-url: https://wfp-vam.github.io/data-quality-automation-docs
+  repo-url: https://github.com/WFP-VAM/data-quality-automation-docs
+  repo-actions: [edit, issue]
+
+  page-navigation: true
+  bread-crumbs: true
+  back-to-top-navigation: true
+
+  navbar:
+    background: primary
+    logo: https://raw.githubusercontent.com/wfp/ui-assets/refs/heads/master/src/logos/standard/en/wfp-logo-standard-white-en.svg
+    search: true
+    left:
+      - text: "Home"
+        href: index.qmd
+      - text: "Getting Started"
+        menu:
+          - text: "Installation"
+            href: guides/INSTALLATION.md
+          - text: "Quick Start"
+            href: guides/QUICK_START.md
+          - text: "Configuration"
+            href: guides/CONFIGURATION.md
+          - text: "Local Development"
+            href: guides/LOCAL_DEVELOPMENT.md
+      - text: "User Guide"
+        menu:
+          - text: "User Guide Overview"
+            href: user-guide/index.md
+          - text: "Get Data"
+            href: user-guide/get-data.md
+          - text: "Data Quality Overview"
+            href: user-guide/data-quality-overview.md
+          - text: "Data Collection Progress"
+            href: user-guide/data-collection-progress.md
+          - text: "Food Security Indicators"
+            href: user-guide/food-security-indicators.md
+          - text: "Enumerator Performance"
+            href: user-guide/enumerator-performance.md
+          - text: "Data Analysis"
+            href: user-guide/data-analysis.md
+          - text: "Filters and Troubleshooting"
+            href: user-guide/filters-and-troubleshooting.md
+      - text: "Development"
+        menu:
+          - text: "Development Overview"
+            href: development/index.md
+          - text: "Architecture"
+            href: development/ARCHITECTURE.qmd
+          - text: "Flag Engine"
+            href: development/FLAG_ENGINE.md
+          - text: "Data Pipeline"
+            href: development/DATA_PIPELINE.qmd
+          - text: "Admin Boundaries"
+            href: development/ADMIN_BOUNDARIES.md
+          - text: "Testing"
+            href: development/TESTING.md
+          - text: "Contributing"
+            href: development/CONTRIBUTING.md
+          - text: "Deployment"
+            href: development/DEPLOYMENT.md
+          - text: "Flag Validation"
+            href: development/VALIDATION.md
+      - text: "Reference"
+        menu:
+          - text: "Configuration Reference"
+            href: reference/CONFIGURATION.md
+          - text: "Data Files"
+            href: reference/DATA_FILES.md
+          - text: "Glossary"
+            href: reference/GLOSSARY.md
+      - text: "Examples"
+        menu:
+          - text: "Examples Overview"
+            href: examples/index.md
+          - text: "Flag Validation"
+            href: examples/flag-validation.md
+          - text: "DataBridges Discovery"
+            href: examples/databridges-discovery.md
+    right:
+      - icon: github
+        href: https://github.com/WFP-VAM/data-quality-automation-docs
+
+  sidebar:
+    style: "docked"
+    background: light
+    search: true
+    contents:
+      - section: "Getting Started"
+        contents:
+          - text: "Documentation Home"
+            href: index.qmd
+          - text: "Installation"
+            href: guides/INSTALLATION.md
+          - text: "Quick Start"
+            href: guides/QUICK_START.md
+          - text: "Configuration"
+            href: guides/CONFIGURATION.md
+          - text: "Local Development"
+            href: guides/LOCAL_DEVELOPMENT.md
+
+      - section: "User Guide"
+        contents:
+          - text: "User Guide Overview"
+            href: user-guide/index.md
+          - text: "Get Data"
+            href: user-guide/get-data.md
+          - text: "Data Quality Overview"
+            href: user-guide/data-quality-overview.md
+          - text: "Data Collection Progress"
+            href: user-guide/data-collection-progress.md
+          - text: "Food Security Indicators"
+            href: user-guide/food-security-indicators.md
+          - text: "Enumerator Performance"
+            href: user-guide/enumerator-performance.md
+          - text: "Data Analysis"
+            href: user-guide/data-analysis.md
+          - text: "Filters and Troubleshooting"
+            href: user-guide/filters-and-troubleshooting.md
+
+      - section: "Development"
+        contents:
+          - text: "Development Overview"
+            href: development/index.md
+          - text: "Architecture"
+            href: development/ARCHITECTURE.qmd
+          - text: "Flag Engine"
+            href: development/FLAG_ENGINE.md
+          - text: "Data Pipeline"
+            href: development/DATA_PIPELINE.qmd
+          - text: "Admin Boundaries"
+            href: development/ADMIN_BOUNDARIES.md
+          - text: "Testing"
+            href: development/TESTING.md
+          - text: "Contributing"
+            href: development/CONTRIBUTING.md
+          - text: "Deployment"
+            href: development/DEPLOYMENT.md
+          - text: "Flag Validation"
+            href: development/VALIDATION.md
+
+      - section: "Reference"
+        contents:
+          - text: "Configuration Reference"
+            href: reference/CONFIGURATION.md
+          - text: "Data Files"
+            href: reference/DATA_FILES.md
+          - text: "Glossary"
+            href: reference/GLOSSARY.md
+
+      - section: "Examples"
+        contents:
+          - text: "Examples Overview"
+            href: examples/index.md
+          - text: "Flag Validation Walkthrough"
+            href: examples/flag-validation.md
+          - text: "DataBridges Discovery"
+            href: examples/databridges-discovery.md
+
+      - section: "Documentation Site"
+        contents:
+          - text: "Building the Site"
+            href: guides/BUILD_SITE.md
+          - text: "Documentation Guide"
+            href: guides/DOCUMENTATION_GUIDE.md
+
+  page-footer:
+    left: "© 2026 WFP. Built with [Quarto](https://quarto.org/)."
+    right:
+      - icon: github
+        href: https://github.com/WFP-VAM/data-quality-automation-docs
+        aria-label: GitHub
+
+format:
+  html:
+    theme:
+      light: [brand, custom.scss]
+    css: styles.css
+    include-in-header: _includes/logo-link.html
+    toc: true
+    toc-depth: 3
+    toc-location: right
+    code-copy: true
+    code-overflow: wrap
+    code-fold: false
+    link-external-newwindow: true
+    link-external-icon: true
+    execute:
+      echo: false
