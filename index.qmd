@@ -1,0 +1,160 @@
+---
+title: "WFP Data Quality Automation"
+subtitle: "Developer and user documentation for the DataBridges food security data quality dashboard"
+---
+
+## Welcome
+
+This site documents the **WFP VAM Data Quality Automation** application: a
+cross-country Shiny dashboard that downloads WFP household food-security
+assessments from [DataBridges](https://databridges.vam.wfp.org/), validates data
+quality in near real time, tracks collection progress and enumerator
+performance, and produces cleaning reports.
+
+It is maintained separately from the application code in the
+[documentation repository](https://github.com/WFP-VAM/data-quality-automation-docs).
+The application source code lives in
+[WFP-VAM/data-quality-automation](https://github.com/WFP-VAM/data-quality-automation).
+
+## Start here
+
+::: {.grid}
+
+::: {.g-col-12 .g-col-md-6}
+### [Installation](guides/INSTALLATION.md)
+
+Set up R, Python, DataBridges credentials and the project dependencies.
+
+**Best for:** first-time local setup and troubleshooting.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+### [Quick Start](guides/QUICK_START.md)
+
+Run the application, connect to DataBridges and load a survey.
+
+**Best for:** getting the app running in a few minutes.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+### [User Guide](user-guide/index.md)
+
+Understand each dashboard page: Get Data, Data Quality Overview, Data Collection
+Progress, Food Security Indicators, Enumerator Performance and Data Analysis.
+
+**Best for:** analysts, country-office VAM staff and team leads using the app.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+### [Architecture](development/ARCHITECTURE.qmd)
+
+Learn how the Shiny modules, pure R helpers, data pipeline and flag engine fit
+together.
+
+**Best for:** developers adding features or reviewing changes.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+### [Flag Engine](development/FLAG_ENGINE.md)
+
+Understand indicator calculations, check classifications, trend thresholds and
+the FCS/HHS/expenditure/LCS/rCSI rules.
+
+**Best for:** working on data quality checks or validating results.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+### [Documentation Guide](guides/DOCUMENTATION_GUIDE.md)
+
+Learn how to update this site, preview it locally and publish it through GitHub
+Actions.
+
+**Best for:** contributors and documentation maintainers.
+:::
+
+:::
+
+---
+
+## What the application does
+
+The dashboard connects to the DataBridges API, loads household survey data and
+questionnaire metadata, and applies configurable data quality checks aligned
+with WFP VAM guidance.
+
+**Main workflow:**
+
+1. **Get Data** — connect with a DataBridges API key, choose a country and
+   survey, check the effective FCS threshold, and download or cache the survey.
+2. **Filter** — narrow the loaded data by date, Admin 1, Admin 2, enumerator
+   team and enumerator using the global sidebar.
+3. **Review** — inspect data quality on the Data Quality Overview, Food Security
+   Indicators and Enumerator Performance pages.
+4. **Track** — monitor collection progress and coverage at national and Admin 2
+   level.
+5. **Act** — download the Field Feedback report for team leads during fieldwork
+   and the Data Analyst Report after data collection.
+
+```{mermaid}
+flowchart LR
+    A[DataBridges API] --> B[Get Data]
+    B --> C[Survey + questionnaire cache]
+    C --> D[Prepare and label data]
+    D --> E[Global filters]
+    E --> F[Data Quality Overview]
+    E --> G[Data Collection Progress]
+    E --> H[Food Security Indicators]
+    E --> I[Enumerator Performance]
+    E --> J[Data Analysis]
+    H --> K[Flag engine]
+    K --> F
+    K --> I
+    K --> J
+```
+
+---
+
+## Documentation map
+
+| I want to... | Go to... |
+|---|---|
+| Install the app locally | [Installation](guides/INSTALLATION.md) |
+| Run the app for the first time | [Quick Start](guides/QUICK_START.md) |
+| Configure secrets and settings | [Configuration](guides/CONFIGURATION.md) |
+| Use a dashboard page | [User Guide](user-guide/index.md) |
+| Understand the code architecture | [Architecture](development/ARCHITECTURE.qmd) |
+| Understand a data quality check | [Flag Engine](development/FLAG_ENGINE.md) |
+| Trace how survey data is downloaded and cached | [Data Pipeline](development/DATA_PIPELINE.qmd) |
+| Work on admin boundaries and maps | [Admin Boundaries](development/ADMIN_BOUNDARIES.md) |
+| Run tests and linting | [Testing](development/TESTING.md) |
+| Add a feature or fix a bug | [Contributing](development/CONTRIBUTING.md) |
+| Build the Docker image or deploy | [Deployment](development/DEPLOYMENT.md) |
+| Compare flags with an Assessment team workbook | [Flag Validation](development/VALIDATION.md) |
+| Look up environment variables | [Configuration Reference](reference/CONFIGURATION.md) |
+| Look up bundled data files | [Data Files](reference/DATA_FILES.md) |
+| Preview or publish this site | [Building the Site](guides/BUILD_SITE.md) |
+
+---
+
+::: {.callout-tip}
+## New contributor path
+
+1. Complete [Installation](guides/INSTALLATION.md) and run the app from
+   [Quick Start](guides/QUICK_START.md).
+2. Read [Architecture](development/ARCHITECTURE.qmd) and
+   [Testing](development/TESTING.md).
+3. Run `Rscript tests/testthat.R` before making changes.
+4. Read [Contributing](development/CONTRIBUTING.md) for branch, commit and review
+   conventions.
+:::
+
+::: {.callout-note}
+## Documentation source of truth
+
+This site is the published developer and user documentation entry point. The
+application repository also keeps working design and validation notes under
+`docs/` (for example `docs/architecture.md`, `docs/requirements.md` and
+Assessment-team validation sheets). When changing architecture, configuration or
+user-visible behaviour, update both the relevant page here and the working note
+in the application repository when applicable.
+:::
