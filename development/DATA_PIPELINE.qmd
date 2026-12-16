@@ -1,0 +1,210 @@
+---
+title: "Data Pipeline"
+---
+
+The data pipeline fetches survey data and questionnaire metadata from
+DataBridges, caches them locally, maps labels, prepares the data and exposes a
+filtered dataset to every dashboard page.
+
+## Pipeline flow
+
+```{mermaid}
+flowchart LR
+    A[API key + Connect] --> B[DataBridges client]
+    B --> C[Country + survey lists]
+    C --> D[Get data]
+    D --> E{Cache valid?}
+    E -- yes --> F[Load survey + questionnaire from cache]
+    E -- no --> G[Paginated download + retries]
+    G --> H[Write cache]
+    G --> I[Fetch questionnaire metadata]
+    F --> J[Apply labels + prepare data]
+    I --> J
+    H --> J
+    J --> K[Resolve WFP admin labels]
+    K --> L[Global filters]
+    L --> M[filtered_data for all pages]
+```
+
+## Key files
+
+| File | Responsibility |
+|---|---|
+| `app/modules/mod_home.R` | API key, Connect, country/survey selection, FCS threshold UI, Get data / Refresh data triggers |
+| `app/modules/mod_data_pipeline.R` | Reactive pipeline state, download progress, error dialog, `filtered_data` |
+| `app/modules/mod_nav_filter_sidebar.R` | Global filters and shared Flags by type selector |
+| `app/R/utils_databridges.R` | Client calls, survey catalogue, API-key validation, survey listing |
+| `app/R/utils_download.R` | Paginated download loop, retry/error classification, progress details |
+| `app/R/utils_pipeline.R` | Load/cache/retry/timing wrapper and preparation pipeline |
+| `app/R/utils_cache.R` | Shared cache read/write, TTL, metadata sidecars, permissions |
+| `app/R/utils_metadata.R` | Questionnaire retrieval and value-label mapping |
+| `app/R/utils_filters.R` | Column resolution, filter choices, filter spec, ordering |
+| `app/R/utils_optional_fields.R` | Graceful handling of absent/all-missing optional columns |
+| `app/R/utils_admin_areas.R` | Admin 1/2 resolver and label enrichment |
+| `app/R/utils_admin_parquet.R` | WFP boundary artifact loader (S3/HTTP/local) |
+| `app/R/utils_fcs_thresholds.R` | Country FCS threshold lookup and resolution |
+
+## Authentication and survey selection
+
+- The Python client (`data_bridges_knots.DataBridgesKnots`) is created with the
+  WFP API Gateway client ID/secret (`.Renviron`) and the user-entered
+  DataBridges API key.
+- The API key is entered in **Get Data**, held in memory for the session only,
+  and never read from environment variables or written to disk.
+- `Connect` lists household surveys and validates the API key with a one-row
+  request.
+- Selecting a country lists its surveys. Selecting a survey resolves its title,
+  XLSForm id and effective FCS threshold.
+- Clicking **Get data** increments a load request consumed by the pipeline;
+  selection alone does not download data.
+- **Refresh data** sets a force-refresh flag that bypasses the cache.
+
+## Download and error handling
+
+`utils_download.R` downloads the survey in API pages so the UI can report
+progress and rows retrieved. It applies per-request timeouts, retries transient
+page failures without restarting the whole download, and classifies errors
+(authentication, access, rate limit, timeout, server). A `401` triggers the
+configured client refresh where possible.
+
+If a download fails:
+
+- the previously loaded dataset is preserved;
+- a modal shows a user-facing message;
+- expandable **Technical details** show the underlying error;
+- a **Retry** button repeats the download.
+
+## Shared cache
+
+`utils_cache.R` implements a shared filesystem cache.
+
+### What is cached
+
+| Object | Format |
+|---|---|
+| Survey rows | Parquet per survey/download option; RDS when list columns are present |
+| Questionnaire metadata | RDS keyed by XLSForm id |
+| Survey metadata | JSON sidecar with timestamp, access/mapping flags, API version, row/column counts, file size, format and status |
+| WFP boundaries | `boundaries/wfp_admin_areas.parquet` with a separate TTL |
+
+### Cache configuration
+
+| Variable | Default | Behaviour |
+|---|---|---|
+| `DQA_CACHE_DIR` | `cache` (local) / `/srv/cache` (Docker) | Cache root |
+| `DQA_CACHE_TTL_HOURS` | `6` | Survey/questionnaire cache lifetime |
+| `DQA_CACHE_ENABLED` | `true` | Set `false` to bypass cache reads/writes |
+| `DQA_WFP_BOUNDARY_CACHE_HOURS` | `24` | Boundary artifact cache lifetime |
+
+Additional behaviour:
+
+- Cache hits are shown in the UI with their age.
+- **Refresh data** bypasses the cache and replaces the entry after a successful
+  download.
+- Stale, missing, corrupt or key-mismatched entries fall back to a live download
+  and are replaced after success.
+- Cache writes are atomic (temporary file + rename). A failed cache write does
+  not fail the survey download.
+- File and directory permissions are restricted to the application user.
+
+### Security and retention
+
+Survey payloads are full household microdata and may contain PII, including
+enumerator/supervisor identifiers. The cache must be treated as Official Use
+Only data:
+
+- Do not commit cache files to Git or bake them into Docker images.
+- Mount persistent encrypted storage in deployments (for example Amazon EFS).
+- Restrict access to the application task/role.
+- Do not log row-level values, names or API keys.
+- Agree a retention/purge policy with WFP; TTL is not a purge policy.
+
+See `docs/aws-cache-setup.md` and `docs/cache-security-review.md` in the
+application repository for AWS/EFS steps and the security review checklist.
+
+## Questionnaire metadata and label mapping
+
+- Questionnaire metadata is retrieved from DataBridges at runtime (not stored in
+  Git).
+- Value labels are applied for display and filters.
+- Numeric indicator columns needed by the flag engine and FEWSNET matrix are
+  preserved/restored after mapping so calculations keep the required codes.
+- Enumerator and supervisor name columns are not written to application logs;
+  follow WFP data handling rules for previews and exports.
+
+## Data preparation
+
+`prepare_survey_data()` and the pipeline apply:
+
+- cleaning of mapped values and invalid sentinel handling;
+- optional-field checks and fallbacks;
+- WFP Admin 1/2 resolution (`enrich_admin_labels()` adds `Admin1Label`,
+  `Admin2Label`, `ADMIN1PCODE`, `ADMIN2PCODE`);
+- filter-column resolution:
+  - date/visit date/start;
+  - Admin 1 / Admin 2 (readable WFP names preferred, original columns preserved);
+  - enumerator team (`EnuSupervisorName`);
+  - enumerator (`EnuName`);
+- preservation of numeric rule-input columns.
+
+The technical dataset summary displays survey title, records, columns and
+download duration. The **Explore data** modal shows the loaded dataset and
+questionnaire metadata without changing the selector card height.
+
+## FCS threshold resolution
+
+`utils_fcs_thresholds.R` reads `app/data/fcs_thresholds.csv`:
+
+```csv
+"iso3","country","region","threshold","note"
+"AFG","Afghanistan","APARO","High",""
+"COD","Congo, Dem. Rep.","APARO","Standard",""
+```
+
+- Known countries map to `Standard` (21/35) or `High` (28/42).
+- Blank/custom entries show the Get Data selector, defaulting to Standard.
+- The selected/resolved value is carried in `survey_context$fcs_threshold` and
+  passed to Overview, Food Security Indicators, Enumerator Performance and Data
+  Analysis.
+- The Food Security Indicators page displays the effective threshold and its
+  source/caveats.
+
+## Global filters
+
+`mod_nav_filter_sidebar.R` emits a `filter_spec` consumed by the pipeline's
+`filtered_data`. Filter fields:
+
+- Date From / Date To
+- Admin 1
+- Admin 2 (cascading from Admin 1)
+- Enumerator Team (`EnuSupervisorName`)
+- Enumerator (cascading from team)
+- Flags by type (Analysis pages only; handled separately by the pipeline/app)
+
+Behaviour:
+
+- Filter options are derived from the loaded prepared data.
+- Admin 2 is limited to the selected Admin 1; Enumerator is limited to the
+  selected team and disabled until a team is chosen.
+- Child filters are ignored while their parent is **All**.
+- Filters reset to All and the full date range when the survey changes, when
+  the user changes dashboard tab, or via **Reset filters**.
+- Missing filter columns degrade gracefully rather than crashing the app.
+
+## Optional fields and resilience
+
+- Indicator/filter columns may be absent or all-missing across surveys.
+- `utils_optional_fields.R` provides guards and fallbacks.
+- Invalid values (`"N/A"`, `""`, `-999`) are coerced to `NA`.
+- Required vs optional columns are surfaced in `cli` diagnostics.
+- Page modules render warning/empty states instead of failing reactivity.
+
+## Security summary
+
+- `.Renviron` (gitignored): `WFP_API_CLIENT_ID`, `WFP_API_CLIENT_SECRET`.
+- `config.yml`: non-secret settings, overridden by environment variables.
+- DataBridges API key: user-entered, memory-only.
+- Raw XLSForms: not committed; retained in the agreed WFP SharePoint location.
+- Generated metadata/reports/cache are gitignored.
+- See [Configuration](../guides/CONFIGURATION.md) and
+  [Contributing](CONTRIBUTING.md).
