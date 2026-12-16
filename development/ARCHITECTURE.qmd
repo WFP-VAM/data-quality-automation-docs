@@ -1,0 +1,249 @@
+---
+title: "Architecture"
+---
+
+## Scope
+
+The application is a cross-country DataBridges dashboard for WFP household
+food-security assessments. A user connects with a DataBridges API key, selects a
+country and survey, and filters the loaded records for validation and reporting
+views.
+
+It targets multiple WFP food-security assessments, not a single country. The
+legacy Jordan exercise/validation registry is no longer part of the
+application.
+
+## Runtime components
+
+```text
+app/
+├── app.R                    # Shiny UI/server entrypoint and tab layout
+├── global.R                 # Libraries, helper/module sourcing, config, Python client
+├── _brand.yml               # WFP visual identity
+├── modules/
+│   ├── mod_home.R           # API key, connect, country/survey selection
+│   ├── mod_landing.R        # Home landing page
+│   ├── mod_dataset_summary.R # Dataset summary on Get Data
+│   ├── mod_data_preview.R   # Explore data modal (dataset + questionnaire)
+│   ├── mod_data_pipeline.R  # Fetch -> labels -> prepare -> filter
+│   ├── mod_nav_filter_sidebar.R # Global filter sidebar
+│   ├── mod_food_security.R  # Food Security Indicators page
+│   ├── mod_data_progress.R  # Data Collection Progress page
+│   ├── mod_enumerator_performance.R # Enumerator Performance page
+│   ├── mod_overview.R       # Data Quality Overview page
+│   └── mod_reporting.R      # Data Analysis page
+└── R/
+    ├── utils_databridges.R  # Survey catalogue, API-key validation, fetching
+    ├── utils_download.R     # Paginated download, progress and error recovery
+    ├── utils_cache.R        # Shared survey/questionnaire cache
+    ├── utils_pipeline.R     # Load/cache/retry/timing wrapper
+    ├── utils_metadata.R     # Questionnaire retrieval and label mapping
+    ├── utils_filters.R      # Column resolution, filtering, choice ordering
+    ├── utils_admin_areas.R  # P-code/name/GPS Admin 1-2 resolver
+    ├── utils_admin_parquet.R # GeoParquet + WKB admin boundary loader
+    ├── utils_food_security.R # FCS/rCSI/HHS/LCS indicators and DQ flags
+    ├── utils_indicator_checks.R # Additional indicator checks
+    ├── utils_check_catalogue.R # Check explanations and recommended actions
+    ├── utils_progress.R     # Admin/team/enumerator collection counts
+    ├── utils_enumerator_performance.R # Team aggregation and metrics
+    ├── utils_reporting.R    # Approved Enumerator/Data Analyst reports
+    ├── utils_overview.R     # Overview totals and Admin 2 map
+    ├── utils_fewsnet.R      # FEWSNET 45-cell matrix aggregation/rendering
+    ├── utils_drs.R          # Data Reliability Score placeholder integration
+    ├── utils_reliability.R  # Admin 2 boundary/Leaflet map helpers
+    ├── utils_optional_fields.R # Graceful optional-field handling
+    ├── utils_env.R          # Config and credential resolution
+    ├── data_source_helpers.r
+    └── validation_helpers.r
+```
+
+## Shiny architecture
+
+### Entrypoint (`app/app.R`)
+
+- Builds the `bslib::page_navbar` layout with tabs:
+  **Home**, **Get Data**, **Data Quality Overview**, **Data Collection
+  Progress**, **Food Security Indicators**, **Enumerator Performance** and
+  **Data Analysis**.
+- Applies the WFP brand theme (`_brand.yml`) and application CSS.
+- Creates the global sidebar through `mod_data_pipeline_ui()`, which includes
+  the survey label, shared filters and shared **Flags by type** selector.
+- Wires module servers in `server()`.
+
+### Global setup (`app/global.R`)
+
+- Loads required libraries.
+- Sources all helper files in `app/R/` and all modules in `app/modules/`.
+- Resolves non-secret settings from `config.yml` and environment overrides.
+- Configures `reticulate` to use the project Python virtual environment and
+  imports `data_bridges_knots`.
+- Creates a session-scoped client environment and `refresh_client()` helper for
+  API authentication.
+
+### Server wiring
+
+`app/app.R` creates:
+
+1. `survey_context <- mod_home_server(...)`: API key, country, survey and
+   effective FCS threshold.
+2. `pipeline <- mod_data_pipeline_server(...)`: survey data, questionnaire,
+   prepared/filtered data, global filters and error state.
+3. Page servers consuming `pipeline$filtered_data`:
+   - Overview (`mod_overview_server`)
+   - Food Security Indicators (`mod_food_security_server`)
+   - Data Collection Progress (`mod_data_progress_server`)
+   - Enumerator Performance (`mod_enumerator_performance_server`)
+   - Data Analysis (`mod_reporting_server`)
+
+`filtered_data` is the canonical data source for all analysis pages.
+
+## Data flow
+
+```{mermaid}
+flowchart TD
+    A[User enters DataBridges API key] --> B[Connect]
+    B --> C[Country and survey lists]
+    C --> D[Select country and survey]
+    D --> E[Get data]
+    E --> F{Cache hit?}
+    F -- yes --> G[Load cached survey + questionnaire]
+    F -- no --> H[Paginated DataBridges download]
+    H --> I[Write survey + questionnaire cache]
+    H --> J[Retrieve questionnaire metadata]
+    G --> K[Map labels and prepare data]
+    I --> K
+    J --> K
+    K --> L[Resolve WFP Admin 1/2 labels and P-codes]
+    L --> M[Global filters -> filtered_data]
+    M --> N[Overview]
+    M --> O[Progress]
+    M --> P[Food Security Indicators]
+    M --> Q[Enumerator Performance]
+    M --> R[Data Analysis]
+    P --> S[Flag engine]
+    S --> N
+    S --> Q
+    S --> R
+```
+
+### 1. Get Data and download
+
+- `mod_home_server()` validates the API key, constructs the Python
+  `DataBridgesKnots` client, validates the key with a one-row request and lists
+  countries/surveys.
+- Selecting a survey does not download it. Clicking **Get data** triggers the
+  pipeline.
+- `load_survey()` (`utils_pipeline.R`, `utils_download.R`) downloads the survey
+  in API pages, reports progress, applies per-request timeouts, retries
+  transient page failures and classifies authentication, access, rate-limit,
+  timeout and server errors.
+- A valid cache entry (`utils_cache.R`) is loaded before the API is called. The
+  default TTL is six hours; **Refresh data** bypasses the cache.
+- Failed downloads preserve the previous dataset and show a Retry dialog.
+
+### 2. Preparation and filters
+
+- Questionnaire metadata is retrieved from DataBridges at runtime and used to
+  map value labels for display and filtering.
+- `prepare_survey_data()` cleans mapped data; numeric indicator columns needed
+  by the flag engine are preserved.
+- WFP Admin 1/2 names and P-codes are resolved and added as readable labels
+  (`enrich_admin_labels()`).
+- `mod_nav_filter_sidebar` emits a `filter_spec`; `filtered_data` is consumed by
+  all analysis tabs.
+- Filters reset to All and the full date range on survey change, tab change or
+  **Reset filters**. Child filters (Admin 2, Enumerator) are ignored while their
+  parent (Admin 1, Enumerator Team) is **All**.
+
+### 3. Food Security Indicators
+
+- `compute_food_security_flags()` (`utils_food_security.R`) combines the base
+  impossible checks with additional checks from `utils_indicator_checks.R`.
+- Produces per-interview flags, indicator totals, daily totals, check metadata
+  and diagnostics.
+- The page shows **Flags per Indicator** and **Number of flags per day** charts.
+  The non-indicator `Overall` time checks are excluded from both charts.
+- The effective FCS threshold comes from `app/data/fcs_thresholds.csv` and is
+  shared across pages.
+- Trend thresholds are applied per enumerator and match the Enumerator report.
+- See [Flag Engine](FLAG_ENGINE.md) for detailed rules.
+
+### 4. Data Collection Progress
+
+- `compute_progress_counts()` (`utils_progress.R`) counts interviews at Admin 1,
+  Admin 2, team and enumerator levels and fills daily counts.
+- The page shows the collection summary, national target completion, daily
+  trend and Admin 2 interviews map.
+- National completion compares the full loaded survey against the optional
+  target; other counts respect the filters.
+- Map element IDs include a revision counter so filtered maps are not reused
+  after reset.
+
+### 5. Enumerator Performance
+
+- `compute_enumerator_performance()` aggregates per-interview flags by team
+  (`EnuSupervisorName`) and enumerator (`EnuName`).
+- The page shows KPIs, the Field Feedback CSV download, the daily flags chart
+  and the team performance table.
+- The shared **Flags by type** filter narrows flag counts, checks and charts;
+  interviews and disqualified interviews remain overall.
+- The team table displays **Data Reliability Score** as **N/A** until the 2027
+  WFP Survey Toolbox integration.
+
+### 6. Data Analysis and reports
+
+- `utils_reporting.R` builds the approved Enumerator and Data Analyst CSV
+  reports.
+- Report wording, labels, thresholds and trend thresholds come from
+  `app/data/report_definitions.csv`, with the check catalogue as fallback.
+- Generated values such as FCS, interview duration and overnight times replace
+  checklist placeholders.
+- CSV files are UTF-8 with a BOM for Excel compatibility.
+- Data Reliability Score rows are excluded.
+
+### 7. Data Quality Overview
+
+- `utils_overview.R` assigns each interview to its most serious checklist
+  classification: **Disqualified Interview > Impossible > Unlikely**.
+- KPI cards count interviews once by most serious type and match the flag
+  engine's interview category totals.
+- Triggered-flag totals remain available for the Admin 2 map choropleth.
+- The map resolves interviews by P-code, parent-aware name, then GPS.
+- The Data Reliability Score is a placeholder (**N/A / Coming Soon**).
+- The FEWSNET matrix aggregation/rendering helpers live in `utils_fewsnet.R`;
+  the matrix panel is currently hidden in the Overview layout.
+
+## Flag terminology
+
+| Term | Definition |
+|---|---|
+| **Flag** | A triggered check instance (one per interview and check). An interview can trigger several. |
+| **Flagged interview** | An interview with at least one flag. |
+| **Disqualified Interview** | An interview with a critical time check: overnight (start at/after 8 PM and end before 6 AM) or duration under 15 minutes. |
+| **Impossible / Unlikely** | Severity classifications for the remaining checks. |
+| **Most serious type** | Per-interview category with precedence Disqualified > Impossible > Unlikely. |
+
+## Configuration, cache and secrets
+
+- `.Renviron` (gitignored): `WFP_API_CLIENT_ID`, `WFP_API_CLIENT_SECRET`.
+- `config.yml`: non-secret settings; environment variables override.
+- DataBridges API key: entered in the UI and held in memory only.
+- Shared cache: `DQA_CACHE_DIR`, `DQA_CACHE_TTL_HOURS`, `DQA_CACHE_ENABLED`.
+- WFP boundaries: `DQA_WFP_BOUNDARY_*` variables and bundled fallback.
+- See [Configuration](../guides/CONFIGURATION.md) and
+  [Configuration Reference](../reference/CONFIGURATION.md).
+
+## Deployment
+
+- `Dockerfile` builds a multi-stage image with pinned R and Python dependencies
+  and runs the app under `shiny-server` on port 3838.
+- `.github/workflows/docker-push.yml` builds, scans, tags and pushes the image to
+  Amazon ECR for `develop` and `main`, and restarts the dev ECS service.
+- See [Deployment](DEPLOYMENT.md).
+
+## Related working notes
+
+The application repository's `docs/` folder contains working design and
+validation notes, including `architecture.md`, `requirements.md`,
+`aws-cache-setup.md`, `cache-security-review.md` and Assessment-team flag check
+materials.
